@@ -656,8 +656,15 @@ public final class RlKnowledge implements BenchSession.KnowledgeObserver {
             return;
         }
         final int s = seatOf(viewer);
+        // Full-library tutor search reveal (DelayedReveal of ZoneType.Library): record card visibility
+        // via see/seeId (o_seen), but do not learn exact unshuffled library positions into Z_*_LIB_KNOWN
+        // (which leaks A_LIB_POS and overflows L_MAX=128 truncating graveyards/exile/event history).
+        final boolean fullLibraryReveal = zone == ZoneType.Library && owner != null
+                && cards.size() > 1 && cards.size() >= owner.getCardsIn(ZoneType.Library).size();
         for (Card c : cards) {
-            learn(s, c, "reveal:" + zone);
+            if (!fullLibraryReveal) {
+                learn(s, c, "reveal:" + zone);
+            }
             see(s, c);
             seeId(s, c);
             if (searchedTop && s >= 0 && s <= 1 && c != null && game.getStack().isResolving()) {

@@ -2462,7 +2462,19 @@ public final class RlSearch implements RlSeat.PrioritySearch, LookaheadSearch.Se
                 }
                 row.add("menu", menu);
             }
-            row.addProperty("chosen", r.chosen <= 0 ? 0 : r.chosen < order.size() ? order.get(r.chosen) : -1);
+            final JsonArray ce = new JsonArray();
+            for (int i = 0; i < m.C(); i++) {
+                final int ch = m.cands.get(i).kind <= 0 ? -1 : choiceOf(m, i);
+                final Integer e = ch < 0 || ch > menuObjs.size() ? null
+                        : entryOf.get(actionKey(ch == 0 ? null : menuObjs.get(ch - 1)));
+                ce.add(e == null ? -1 : e);
+            }
+            row.add("cand_entry", ce);
+            row.addProperty("default_cand", greedy);
+            row.addProperty("default", def);
+            row.addProperty("chosen_cand", answer >= 0 ? answer : greedy);
+            row.addProperty("departed", r.chosen > 0 || r.chosenMacro >= 0);
+            row.addProperty("chosen", r.chosen <= 0 ? def : r.chosen < order.size() ? order.get(r.chosen) : -1);
             row.addProperty("failed", r.failed);
             row.addProperty("leaf_fallback", r.leafFallback);
             if (r.partialWorlds > 0 || r.proven) {

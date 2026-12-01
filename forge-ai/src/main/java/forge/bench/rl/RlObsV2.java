@@ -883,8 +883,12 @@ final class RlObsV2 {
         }
 
         void add(final int src, final int dst, final int type, final int arg, final int num) {
-            // relations join objects the seat sees now; a known-hidden or o_seen token takes none
-            if (idOnly[src] || (dst >= 0 && idOnly[dst])) {
+            // relations join objects the seat sees now; a known-hidden or o_seen token takes none,
+            // except public LINK_EXILED_WITH from a face-down exiled card to its exiling permanent
+            // (e.g., Bomat Courier, Foretell, Thief of Sanity, Shelldock Isle).
+            final boolean publicExileLink = type == RlSchemaV2.R_LINKED && arg == RlSchemaV2.LINK_EXILED_WITH
+                    && src < o.L && (o.tokZone[src] == RlSchema.Z_U_EXILE || o.tokZone[src] == RlSchema.Z_O_EXILE);
+            if ((!publicExileLink && idOnly[src]) || (dst >= 0 && idOnly[dst])) {
                 o.relsUnresolved++;
                 return;
             }
