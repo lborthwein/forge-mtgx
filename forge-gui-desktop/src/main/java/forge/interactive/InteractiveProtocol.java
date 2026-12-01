@@ -28,6 +28,13 @@ import java.util.concurrent.atomic.AtomicLong;
 /** Strict NDJSON framing for the browser-owned human seat. */
 final class InteractiveProtocol {
     static final String VERSION = "mtgx-forge-interactive/1";
+    /**
+     * The hello's {@code cardDrawn} (server-ops jar-draw-event-1130): the version of the {@code card_drawn} event this
+     * jar sends. Additive, beside {@link #VERSION}, which every message must match exactly and so cannot change for an
+     * additive event without failing every current host.
+     */
+    static final String CARD_DRAWN_FIELD = "cardDrawn";
+    static final int CARD_DRAWN_VERSION = 1;
 
     private InteractiveProtocol() {
     }
@@ -551,6 +558,9 @@ final class InteractiveProtocol {
             // Lane bridgemeta-1018: this jar's public card facts (InteractiveCardFacts). A host that reads no such
             // field ignores it; absent means a jar without them.
             body.addProperty(InteractiveCardFacts.FIELD, InteractiveCardFacts.VERSION);
+            // server-ops jar-draw-event-1130: this jar sends a card_drawn event for every draw once the game has
+            // started (InteractiveGameEvents.Draws). Absent: an older jar, whose draws are anonymous zone_changed only.
+            body.addProperty(CARD_DRAWN_FIELD, CARD_DRAWN_VERSION);
             if (extras != null) {
                 for (Map.Entry<String, JsonElement> entry : extras.entrySet()) {
                     if (body.has(entry.getKey())) {

@@ -158,6 +158,8 @@ final class InteractiveGuiGame extends AbstractGuiGame implements AutoCloseable 
     private final StateMachine.Cell<SeatPhase> seatPhase;
     /** Where cards entered the battlefield from, for {@code land_played}'s {@code fromZone} (lane bridgemeta-1018). */
     private final InteractiveGameEvents.Moves eventMoves = new InteractiveGameEvents.Moves();
+    /** The bound game's draws, for {@code card_drawn} (server-ops jar-draw-event-1130); null until {@link #bind}. */
+    private volatile InteractiveGameEvents.Draws draws;
     private final ExecutorService actions;
     /**
      * Forge's model is single-threaded: {@code Card#getAllPossibleAbilities} is not a
@@ -296,6 +298,7 @@ final class InteractiveGuiGame extends AbstractGuiGame implements AutoCloseable 
         this.human = Objects.requireNonNull(human);
         votes.clear();
         this.controller = Objects.requireNonNull(controller);
+        this.draws = InteractiveGameEvents.Draws.attach(game);
     }
 
     int seat() {
@@ -486,6 +489,8 @@ final class InteractiveGuiGame extends AbstractGuiGame implements AutoCloseable 
     }
 
     void onEngineEvent(final GameEvent engineEvent) {
+        // a zone change ends a draw's wait, an echo's too: read it before the echo check (InteractiveGameEvents.Draws)
+        final InteractiveGameEvents.Drawn drawn = draws == null ? null : draws.completedBy(engineEvent);
         if (channel.isEnded() || game == null || human == null || isReadOnlyQueryEcho()) {
             return;
         }
@@ -494,6 +499,12 @@ final class InteractiveGuiGame extends AbstractGuiGame implements AutoCloseable 
             final JsonObject event = InteractiveGameEvents.encode(engineEvent, game, human.getView(), eventMoves);
             body.add("event", event);
             channel.send("event", body);
+            if (drawn != null) {
+                // server-ops jar-draw-event-1130: the draw this zone change was, right after it
+                final JsonObject drawBody = new JsonObject();
+                drawBody.add("event", InteractiveGameEvents.cardDrawn(drawn, game, human.getView()));
+                channel.send("event", drawBody);
+            }
             if (table != null) {
                 waitingViewDirty.set(true);
             } else if (aiActViewsOn) {

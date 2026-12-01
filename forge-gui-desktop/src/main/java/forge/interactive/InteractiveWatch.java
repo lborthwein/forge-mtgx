@@ -350,12 +350,15 @@ final class InteractiveWatch {
         private final Player[] seats;
         /** Where cards entered the battlefield from, for {@code land_played}'s {@code fromZone} (lane bridgemeta-1018). */
         private final InteractiveGameEvents.Moves moves = new InteractiveGameEvents.Moves();
+        /** The game's draws, for {@code card_drawn} (server-ops jar-draw-event-1130), as a seat's GUI sends it. */
+        private final InteractiveGameEvents.Draws draws;
         private int decisions = 0;
         private volatile boolean failed = false;
 
         Watcher(final Game game, final List<InteractiveProtocol.Channel> channels) {
             this.game = game;
             this.channels = channels;
+            this.draws = InteractiveGameEvents.Draws.attach(game);
             this.seats = new Player[channels.size()];
             for (int i = 0; i < channels.size(); i++) {
                 seats[i] = InteractiveMain.playerAtSeat(game, channels.get(i).seat());
@@ -380,6 +383,7 @@ final class InteractiveWatch {
         /** Every game event to every seat, each encoded for its own seat as that seat's GUI encodes it. */
         @Subscribe
         public void receiveGameEvent(final GameEvent event) {
+            final InteractiveGameEvents.Drawn drawn = draws.completedBy(event);
             if (failed) {
                 return;
             }
@@ -392,6 +396,11 @@ final class InteractiveWatch {
                     final JsonObject body = new JsonObject();
                     body.add("event", InteractiveGameEvents.encode(event, game, seats[i].getView(), moves));
                     channel.send("event", body);
+                    if (drawn != null) {
+                        final JsonObject drawBody = new JsonObject();
+                        drawBody.add("event", InteractiveGameEvents.cardDrawn(drawn, game, seats[i].getView()));
+                        channel.send("event", drawBody);
+                    }
                 }
             } catch (InteractiveProtocol.ProtocolException e) {
                 fail("eof", e.getMessage(), "onEngineEvent", e);
