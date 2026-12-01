@@ -3,6 +3,8 @@ package forge.interactive;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import forge.game.Game;
+import forge.game.GameStage;
+import forge.game.LibraryInfoListener;
 import forge.game.card.Card;
 import forge.game.card.CardView;
 import forge.game.event.*;
@@ -14,6 +16,7 @@ import forge.game.zone.ZoneType;
 import forge.game.zone.ZoneView;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /** Small, visibility-filtered facts copied synchronously from engine events.
@@ -131,7 +134,8 @@ final class InteractiveGameEvents {
             result.addProperty("turn", game.getPhaseHandler().getTurn());
         }
         // A library-to-hand zone change is not necessarily a draw (it can be a
-        // search). Do not fabricate draw/discard/destroy causes from zone changes.
+        // search). Do not fabricate draw/discard/destroy causes from zone changes:
+        // a draw is its own card_drawn event, from Forge's draw itself (Draws).
         return result;
     }
 
@@ -624,6 +628,136 @@ final class InteractiveGameEvents {
         synchronized ZoneType lastIntoBattlefield(final Game current, final int fid) {
             return current == game ? intoBattlefield.get(fid) : null;
         }
+    }
+
+    /** One card drawn: the drawing player's and the card's ids ({@code Player.getId()}, {@code Card.getId()}). */
+    record Drawn(int playerId, int cardId) {
+    }
+
+    /**
+     * Where {@code card_drawn} comes from (server-ops jar-draw-event-1130; mtgx-44's handoff on the owner's report
+     * about the order of Kharak's effects). A draw used to reach the wire only as an anonymous Library-to-Hand
+     * {@code zone_changed}, the same as a search, so a client could log the draw step's draw but not an effect's
+     * ("each player draws a card", a draw spell).
+     *
+     * <p>The source is Forge's own draw. {@code Player.doDraw} tells the game's {@link LibraryInfoListener}s which card
+     * it is about to draw ({@code Kind.DRAW}), and that card's next zone change is the draw. This listener notes the
+     * card; {@link #completedBy} then hands the draw back on the stream's next zone change, so the {@code card_drawn}
+     * goes right after that card's own {@code zone_changed} and each draw keeps its place in the stream. A search, a
+     * bounce or any other move to a hand is never called a draw. Only draws once the game has started count, as Forge
+     * counts them (its Drawn triggers and drawn-this-turn count): the opening hands and mulligan redraws are not
+     * reported.</p>
+     *
+     * <p>Listening changes nothing in the game: the listener runs on the game thread inside the draw, reads ids and
+     * zones only and never throws, and Forge's listener sites only build copies of lists for it (no RNG, no controller
+     * call). The AI's search plays on game copies, which never have listeners.</p>
+     */
+    static final class Draws implements LibraryInfoListener {
+        private final Game game;
+        /** The card Forge announced it is drawing, until the stream's next zone change; -1: none. */
+        private int pendingCard = -1;
+        private int pendingPlayer = -1;
+
+        private Draws(final Game game) {
+            this.game = game;
+        }
+
+        /** A new listener, added to {@code game}'s library-info listeners. */
+        static Draws attach(final Game game) {
+            final Draws draws = new Draws(game);
+            game.addLibraryInfoListener(draws);
+            return draws;
+        }
+
+        @Override
+        public synchronized void onLibraryInfo(final Kind kind, final List<Player> observers, final List<Card> cards,
+                                               final ZoneType zone) {
+            if (kind != Kind.DRAW) {
+                return;
+            }
+            pendingCard = -1;
+            pendingPlayer = -1;
+            if (cards == null || cards.size() != 1 || game.getAge().ordinal() <= GameStage.Mulligan.ordinal()) {
+                return;
+            }
+            final Card card = cards.get(0);
+            // the drawer is the player whose library it is (a card in a library is its owner's, CR 400.3)
+            final Zone from = card == null ? null : card.getZone();
+            final Player drawer = from != null && from.getPlayer() != null ? from.getPlayer()
+                    : card == null ? null : card.getOwner();
+            if (drawer == null) {
+                return;
+            }
+            pendingCard = card.getId();
+            pendingPlayer = drawer.getId();
+        }
+
+        @Override
+        public synchronized void onListenerFailure(final RuntimeException failure) {
+            pendingCard = -1;
+            pendingPlayer = -1;
+        }
+
+        /**
+         * The draw {@code event} completes, or null. Give it every event of the stream in order, once each (not once
+         * per viewer). The first zone change after a draw was announced (a {@link GameEventCardChangeZone}, or a
+         * {@link GameEventZoneChangeReplaced} for a move that was prevented) ends the wait: when it moves the
+         * announced card, that is the draw; another card's ends it with no draw (fails closed: nothing is claimed).
+         */
+        synchronized Drawn completedBy(final GameEvent event) {
+            if (pendingCard < 0) {
+                return null;
+            }
+            final CardView moved;
+            if (event instanceof GameEventCardChangeZone e) {
+                moved = e.card();
+            } else if (event instanceof GameEventZoneChangeReplaced e) {
+                moved = e.card();
+            } else {
+                return null;
+            }
+            final Drawn drawn = moved != null && moved.getId() == pendingCard
+                    ? new Drawn(pendingPlayer, pendingCard) : null;
+            pendingCard = -1;
+            pendingPlayer = -1;
+            return drawn;
+        }
+    }
+
+    /**
+     * {@code card_drawn}, one event per card drawn, for {@code viewer}: {@code playerSeat} (who drew it), {@code count}
+     * (the cards this event reports: 1), and for the drawing seat alone {@code fids}, the drawn card's id when it is in
+     * that player's hand and theirs to see (as its {@code zone_changed} gives it; empty if a replacement put it
+     * elsewhere). Any other seat gets no {@code fids} key, whatever it may see. No card name: a client takes the name
+     * from the {@code zone_changed} just before it, which carries the same {@code fid} for the drawing seat.
+     */
+    static JsonObject cardDrawn(final Drawn drawn, final Game game, final PlayerView viewer) {
+        final JsonObject result = new JsonObject();
+        result.addProperty("class", "CardDrawn");
+        kind(result, "card_drawn");
+        int index = 0;
+        for (Player registered : game.getRegisteredPlayers()) {
+            if (registered.getId() == drawn.playerId()) {
+                result.addProperty("playerSeat", index);
+                break;
+            }
+            index++;
+        }
+        result.addProperty("count", 1);
+        if (viewer != null && viewer.getId() == drawn.playerId()) {
+            final JsonArray fids = new JsonArray();
+            Card card;
+            try {
+                card = game.findById(drawn.cardId());
+            } catch (RuntimeException e) {
+                card = null;
+            }
+            if (card != null && publicIn(game, card.getView(), ZoneType.Hand, viewer) != null) {
+                fids.add(drawn.cardId());
+            }
+            result.add("fids", fids);
+        }
+        return result;
     }
 
     private static void kind(final JsonObject result, final String kind) {
