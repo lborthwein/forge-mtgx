@@ -157,6 +157,7 @@ public final class RlCandidates {
             num = new short[c];
             ability = new byte[c];
             flagsA = new byte[c];
+            final forge.game.player.PlayerView viewer = seat == null ? null : forge.game.player.PlayerView.get(seat);
             for (int i = 0; i < c; i++) {
                 final Cand x = cands.get(i);
                 kindA[i] = (byte) x.kind;
@@ -165,7 +166,13 @@ public final class RlCandidates {
                     tok[i] = (short) tokenOfCard(o, card[i]);
                 } else if (x.host != null) {
                     tok[i] = (short) o.pos(x.host);
-                    card[i] = x.hidden ? CardIndex.UNK : f.cardIndexOf(x.host);
+                    if (x.hidden) {
+                        card[i] = CardIndex.UNK;
+                    } else if (x.host.isFaceDown() && viewer != null && x.host.getView().canFaceDownBeShownTo(viewer)) {
+                        card[i] = RlFeaturizer.lookupCard(f.index(), x.host);
+                    } else {
+                        card[i] = f.cardIndexOf(x.host);
+                    }
                 } else if (x.hidden) {
                     tok[i] = -1;
                     card[i] = CardIndex.UNK;
@@ -1126,7 +1133,10 @@ public final class RlCandidates {
         return o;
     }
 
-    /** The index of the ability among its host's abilities (identity, then description); 0 if unknown. */
+    /**
+     * The index of the ability among its host's abilities (current state first, then other faces/states
+     * such as Adventure Secondary and MDFC Backside in deterministic ordinal order); 0 if unknown.
+     */
     static int abilityIndex(final Card host, final SpellAbility sa) {
         if (host == null || sa == null) {
             return 0;
@@ -1148,6 +1158,36 @@ public final class RlCandidates {
                     }
                 }
                 i++;
+            }
+            // Check alternate faces (Adventure Secondary, MDFC Backside, Split halves, etc.) so
+            // casting an Adventure or MDFC back face never collides with front-face ability index 0.
+            final forge.card.CardStateName cur = host.getCurrentStateName();
+            final List<forge.card.CardStateName> altStates = new ArrayList<>();
+            for (forge.card.CardStateName stName : host.getStates()) {
+                if (stName != null && stName != cur) {
+                    altStates.add(stName);
+                }
+            }
+            altStates.sort(Comparator.comparingInt(Enum::ordinal));
+            for (forge.card.CardStateName stName : altStates) {
+                final forge.game.card.CardState st = host.getState(stName);
+                if (st == null) {
+                    continue;
+                }
+                for (SpellAbility h : st.getSpellAbilities()) {
+                    if (h == sa) {
+                        return i;
+                    }
+                    if (byDesc < 0) {
+                        if (desc == null) {
+                            desc = String.valueOf(sa.getDescription());
+                        }
+                        if (desc.equals(String.valueOf(h.getDescription()))) {
+                            byDesc = i;
+                        }
+                    }
+                    i++;
+                }
             }
             return Math.max(0, byDesc);
         } catch (RuntimeException e) {
@@ -1241,6 +1281,10 @@ public final class RlCandidates {
         final List<GameEntity> defenders = (List<GameEntity>) o[1];
         possible.sort(CANONICAL);
         final JsonObject legal = body.getAsJsonObject("legalPairsTyped");
+        final JsonObject mustAttackTyped = body.has("mustAttackTyped") && body.get("mustAttackTyped").isJsonObject()
+                ? body.getAsJsonObject("mustAttackTyped") : null;
+        final int bestViolations = body.has("bestAttackViolations") && !body.get("bestAttackViolations").isJsonNull()
+                ? body.get("bestAttackViolations").getAsInt() : 0;
         final Map<String, GameEntity> byKey = new HashMap<>();
         for (GameEntity d : defenders) {
             byKey.put((d instanceof Player ? "player:" : "card:") + d.getId(), d);
@@ -1248,18 +1292,46 @@ public final class RlCandidates {
         for (int s = 0; s < possible.size(); s++) {
             final Card a = possible.get(s);
             m.slotCards.add(a);
-            final Cand none = new Cand();
-            none.kind = RlSchema.K_NONE;
-            none.host = a;
-            none.slot = s;
-            none.key = "none";
-            m.cands.add(none);
-            final JsonArray defs = legal == null ? null : legal.getAsJsonArray(String.valueOf(a.getId()));
+            final String aid = String.valueOf(a.getId());
+            final JsonArray defs = legal == null ? null : legal.getAsJsonArray(aid);
+            final java.util.Set<String> reqKeys = new java.util.HashSet<>();
+            if (bestViolations == 0 && mustAttackTyped != null && defs != null && mustAttackTyped.has(aid)) {
+                final JsonArray reqArr = mustAttackTyped.getAsJsonArray(aid);
+                if (reqArr != null) {
+                    for (JsonElement re : reqArr) {
+                        final String rk = refKey(re);
+                        if (rk != null && byKey.containsKey(rk)) {
+                            reqKeys.add(rk);
+                        }
+                    }
+                }
+            }
+            // Only enforce mandatory-attack restriction when at least one required defender is also legal
+            boolean hasLegalRequired = false;
+            if (!reqKeys.isEmpty() && defs != null) {
+                for (JsonElement de : defs) {
+                    if (reqKeys.contains(refKey(de))) {
+                        hasLegalRequired = true;
+                        break;
+                    }
+                }
+            }
+            if (!hasLegalRequired) {
+                final Cand none = new Cand();
+                none.kind = RlSchema.K_NONE;
+                none.host = a;
+                none.slot = s;
+                none.key = "none";
+                m.cands.add(none);
+            }
             if (defs == null) {
                 continue;
             }
             for (JsonElement de : defs) {
                 final String key = refKey(de);
+                if (hasLegalRequired && !reqKeys.contains(key)) {
+                    continue;
+                }
                 final GameEntity d = byKey.get(key);
                 if (d == null) {
                     continue;

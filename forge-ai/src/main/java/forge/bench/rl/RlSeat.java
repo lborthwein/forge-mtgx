@@ -1209,7 +1209,16 @@ public final class RlSeat implements BenchSession.LocalAnswerer {
                 && d.status == RlWire.ST_OK) {
             // attack-holdback-1118: the attack hold-back search (the policy's own declaration is its default; a no-op
             // unless the spec turns it on)
-            final short[] alt = search.decideAttacks(g, player, m, frame, d.steps, objs);
+            short[] alt;
+            forge.ai.simulation.SearchGuard.enter(g);
+            try {
+                alt = search.decideAttacks(g, player, m, frame, d.steps, objs);
+            } catch (forge.ai.simulation.SearchGuard.RealSeatAsk e) {
+                alt = null;
+            } finally {
+                forge.ai.simulation.SearchGuard.exit(g);
+            }
+            guardRefusals(g, frame, search);
             if (alt != null && !java.util.Arrays.equals(alt, d.steps)) {
                 final String badAlt = m.validate(alt);
                 if (badAlt != null) {
@@ -1240,9 +1249,9 @@ public final class RlSeat implements BenchSession.LocalAnswerer {
                     searchOverride(frame.decIdx); // an answer equal to the policy's own stays the policy's choice
                     imit.remove(frame.decIdx);
                     imitMark(seat, frame.decIdx, search.reason(), alt);
+                    searchDepartures++;
                 }
                 d.steps = alt;
-                searchDepartures++;
             }
         }
         if (wAsk != null && !(d.status == RlWire.ST_OK && d.steps.length <= 1)) {
@@ -1303,10 +1312,27 @@ public final class RlSeat implements BenchSession.LocalAnswerer {
         if (RlSchema.isTwoFrame(family)) {
             m2 = m.secondFrame(d.steps);
             if (m2 != null && m2.unposable == null && !m2.trivial) {
+                if (decIdx >= cfg.maxDecisions) {
+                    endGame("max_decisions");
+                    return null;
+                }
+                if (m2.C() > RlSchema.C_MAX) {
+                    imit.remove(frame.decIdx);
+                    overridden.add(frame.decIdx);
+                    forgeDecidedExtra.merge("cMaxSecondFrame:" + RlSchema.familyName(family), 1, Integer::sum);
+                    return null;
+                }
                 m2.bind(obs, feat, player);
                 frame2 = frame(seat, g, m2, obs);
                 final RlWire.Decision d2 = decide(frame2);
                 if (d2 == null) {
+                    return null;
+                }
+                if (d2.status == RlWire.ST_DELEGATE) {
+                    imit.remove(frame.decIdx);
+                    overridden.add(frame.decIdx);
+                    overridden.add(frame2.decIdx);
+                    forgeDecidedExtra.merge("serverDelegate:" + RlSchema.familyName(family), 1, Integer::sum);
                     return null;
                 }
                 final String bad2 = d2.status == RlWire.ST_OK ? m2.validate(d2.steps) : null;

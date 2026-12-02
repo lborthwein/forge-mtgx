@@ -1167,6 +1167,8 @@ public final class RlActorBench {
             // sdcc-item2-hooks-1115: a play-from-position continuation's own search config (null = cfg.search, as before)
             final RlSearch.Config gameSearch = PLAY_FROM_SEARCH.get() != null ? PLAY_FROM_SEARCH.get() : cfg.search;
             if (gameSearch != null && !"replay".equals(mode) && !"record".equals(mode)) {
+                // Live-vs-bench parity (RlLiveSeat.java:735): wire knowledgeSameName onto RlKnowledge
+                know.sameName = gameSearch.knowledgeSameName || (cfg.searchAlt != null && cfg.searchAlt.knowledgeSameName);
                 // S1: the look-ahead over the RL seats' own priority decisions (one per game; world seeds from the GAME seed)
                 search = new RlSearch(gameSearch, seed, uid, feat.index(), know, jarSha, cfg.actorId, obsVersion);
                 search.searchSeat = searchSeat;     // r3-distill-1010: -1 unless the GAME names one
