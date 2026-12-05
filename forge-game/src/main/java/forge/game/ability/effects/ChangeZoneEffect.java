@@ -93,6 +93,11 @@ public class ChangeZoneEffect extends SpellAbilityEffect {
         if (sa.hasParam("Chooser")) {
             choosers = AbilityUtils.getDefinedPlayers(host, sa.getParam("Chooser"), sa);
         }
+        if (choosers.isEmpty() && sa.hasParam("DefinedPlayer")) {
+            // As changeHiddenOriginResolve decides: with no Chooser$, each DefinedPlayer$ fetcher is the decider for
+            // their own zone (Boseiju, Who Endures: "That player may search their library"), not the activator.
+            choosers.addAll(fetchers);
+        }
         if (choosers.isEmpty()) {
             choosers.add(sa.getActivatingPlayer());
         }
