@@ -737,6 +737,13 @@ public final class RlReviewObserver implements PriorityDecisionListener, PlayerC
      * The menu entry (1-based; 0 = pass) of the player's action: {@code {"pass": true}}, or {@code card} (the Forge card
      * id the player clicked) and, when that card offered several abilities, the {@code ability} label the player chose.
      * -1 when no entry matches.
+     *
+     * <p>A named ability must be found (fix review-played-entry-1207): when {@code ability} is given and none of the
+     * card's entries carries that text, the answer is -1 (the caller skips the decision: "played action not in the
+     * menu"), never another ability of the same card. Before, the card's first entry was returned, and the review
+     * searched and labeled a move the player did not make (Karn, Scion of Urza's -2 at loyalty 2, absent from the menu,
+     * reviewed as its +1). Without an {@code ability} (the card offered one ability live, or an older journal) the
+     * card's first entry is the answer, as before.
      */
     static int playedEntry(final List<SpellAbility> menu, final JsonObject played) {
         if (played.has("pass") && played.get("pass").getAsBoolean()) {
@@ -756,10 +763,13 @@ public final class RlReviewObserver implements PriorityDecisionListener, PlayerC
         if (hits.isEmpty()) {
             return -1;
         }
-        if (hits.size() == 1 || !played.has("ability") || played.get("ability").isJsonNull()) {
+        final String want = !played.has("ability") || played.get("ability").isJsonNull()
+                ? "" : norm(played.get("ability").getAsString());
+        if (want.isEmpty()) {
+            // no ability named: the card's first entry
             return hits.get(0);
         }
-        final String want = norm(played.get("ability").getAsString());
+        // an ability is named: it must match, also when the card has one entry (that entry may be another ability)
         // lane forge-bot-tables-1011: an AI seat's plan names the ability by its move row's label, matched exactly first
         for (int e : hits) {
             if (norm(label(menu.get(e - 1))).equals(want)) {
@@ -775,11 +785,12 @@ public final class RlReviewObserver implements PriorityDecisionListener, PlayerC
         for (int e : hits) {
             final SpellAbility sa = menu.get(e - 1);
             final String d = norm(sa.toString());
-            if (!want.isEmpty() && (d.contains(want) || want.contains(d))) {
+            // an entry without text of its own matches nothing (every string contains the empty one)
+            if (!d.isEmpty() && (d.contains(want) || want.contains(d))) {
                 return e;
             }
         }
-        return hits.get(0);
+        return -1;
     }
 
     private static String norm(final String s) {
@@ -799,6 +810,10 @@ public final class RlReviewObserver implements PriorityDecisionListener, PlayerC
     /**
      * The seat's legal priority actions: the bridge's priority menu (PlayerControllerBridge.legalSpellAbilities), for a
      * seat that is not bridged. Built inside the caller's isolation (canPayCost reads the random stream and AI caches).
+     *
+     * <p>The cost test is the live seat's (PlayerControllerBridge.canPayForSeat; fix review-played-entry-1207): Forge
+     * AI's "try not to lose the planeswalker" refusal of a loyalty ability that costs all the walker's loyalty is off
+     * ({@link ComputerUtilCost#withKeepPwUltimates}), so the review's menu offers what the played seat was offered.
      */
     static List<SpellAbility> legalSpellAbilities(final Game game, final Player p) {
         final List<SpellAbility> out = new ArrayList<>();
@@ -837,7 +852,8 @@ public final class RlReviewObserver implements PriorityDecisionListener, PlayerC
                     continue;
                 }
                 sa.setActivatingPlayer(p);
-                if (!sa.canPlay() || !ComputerUtilCost.canPayCost(sa, p, sa.isTrigger())
+                if (!sa.canPlay()
+                        || !ComputerUtilCost.withKeepPwUltimates(() -> ComputerUtilCost.canPayCost(sa, p, sa.isTrigger()))
                         || !PlayerControllerBridge.hasEnoughTargets(sa)) {
                     continue;
                 }
