@@ -386,6 +386,17 @@ public class InteractiveWatchTest extends AITest {
                 "out=/nonexistent/x,cardIndex=/nonexistent/y,seat=2", null));
     }
 
+    /** A person's game: the installer reads the spec's seat, and only a seat other than the human's diverts it. */
+    @Test
+    public void thePersonsGameInstallerReadsTheObservedSeat() {
+        assertEquals(InteractiveReview.observedSeat(null), null);
+        assertEquals(InteractiveReview.observedSeat("out=/x,cardIndex=/y,obs=2"), null);
+        assertEquals(InteractiveReview.observedSeat("out=/x,cardIndex=/y,obs=2,seat=1"), Integer.valueOf(1));
+        assertEquals(InteractiveReview.observedSeat("out=/x, seat = 0 ,cardIndex=/y"), Integer.valueOf(0));
+        assertEquals(InteractiveReview.observedSeat("out=/x,cardIndex=/y,seat=one"), null);
+        assertEquals(InteractiveReview.observedSeat("out=/x,cardIndex=/y,seats=1"), null);
+    }
+
     // ------------------------------------------------------------------------------------------------ games
 
     /**

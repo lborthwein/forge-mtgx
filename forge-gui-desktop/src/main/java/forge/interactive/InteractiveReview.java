@@ -27,6 +27,16 @@ import forge.player.PlayerControllerHuman;
  * it looks at to arrange (scry, surveil, an ordered move) is reported to the observer's seat knowledge, as
  * {@code PlayerControllerBridge} reports a bridged seat's to the RL seat. Every decision is the superclass's: the browser
  * (here, the journal) still answers every request.
+ *
+ * <p><b>The AI seat of a person's game</b> (wotc-demo lane, 2026-12-08): when the spec names {@code seat=<n>} and
+ * {@code n} is not the human seat, the observer rides that AI seat instead, as it does on a watch table
+ * ({@link RlReviewObserver#attachWatch}): the human seat keeps its own controller, the AI seat's frames are taken at
+ * its priority decisions ({@code "at":"decision"}, ids {@code d0, d1, ...}, each followed by a {@code move} row), and
+ * its AI controller reports its reveals and looks. The server still announces the person's requests to the observer
+ * ({@code InteractiveGuiGame#setRequestObserver}), so the file also carries one {@code "at":"request"} frame per
+ * request of the person, under the person's own request id ({@code r1, r2, ...}) and from the AI seat's side of the
+ * table: what the AI seat held at the moment the person was asked. No spec without {@code seat=} is read differently,
+ * and {@code seat=<the human seat>} is refused as before.
  */
 final class InteractiveReview {
     private InteractiveReview() {
@@ -50,10 +60,36 @@ final class InteractiveReview {
      */
     static RlReviewObserver install(final Game game, final Player human, final int humanSeat, final long seed)
             throws java.io.IOException {
+        final Integer seat = observedSeat(spec());
+        if (seat != null && seat != humanSeat) {
+            // the AI seat of a person's game: observed as a watch table's AI seat is; the human seat is left as it is
+            return RlReviewObserver.attachWatch(game, seed, spec(), searchSpec());
+        }
         final RlReviewObserver observer = RlReviewObserver.attach(game, human, humanSeat, seed, spec(), searchSpec());
         final LobbyPlayer lp = human.getController().getLobbyPlayer();
         human.dangerouslySetController(new Controller(game, human, lp, observer));
         return observer;
+    }
+
+    /**
+     * The spec's {@code seat=} value, or null when it names none (or is not a number: the observer refuses that spec
+     * with its own message).
+     */
+    static Integer observedSeat(final String spec) {
+        if (spec == null) {
+            return null;
+        }
+        for (String kv : spec.split(",")) {
+            final String[] p = kv.split("=", 2);
+            if (p.length == 2 && "seat".equals(p[0].trim())) {
+                try {
+                    return Integer.valueOf(p[1].trim());
+                } catch (NumberFormatException e) {
+                    return null;
+                }
+            }
+        }
+        return null;
     }
 
     /**
