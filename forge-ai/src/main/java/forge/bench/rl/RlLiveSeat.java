@@ -266,6 +266,18 @@ public final class RlLiveSeat {
             return Integer.parseInt(v);
         }
 
+        /**
+         * sdcc-copycast-1114 (copyside review 11-15, item 4): a copy-side key's on/off value, read strictly: 1, true, on,
+         * yes = on; 0, false, off, no = off; any other value refuses the spec (it never turns a key on by accident).
+         */
+        static boolean copyFlag(final String k, final String v) {
+            switch (v) {
+                case "1": case "true": case "on": case "yes": return true;
+                case "0": case "false": case "off": case "no": return false;
+                default: throw new IllegalArgumentException("policySearch: " + k + "=" + v + " (want 1|0, true|false, on|off or yes|no)");
+            }
+        }
+
         public static Spec parse(final String raw) {
             final Spec s = new Spec();
             s.raw = raw;
@@ -321,6 +333,9 @@ public final class RlLiveSeat {
                     case "zeroX": c.zeroX = v; break;
                     case "crewNoop": c.crewNoop = v; break;
                     case "deadAltCost": c.deadAltCost = v; break; // evoke-empty-board-1111 (live default off)
+                    case "deadPump": c.deadPump = v; break; // temp-pump-wrong-turn-1117 (live default off)
+                    case "deadFaceUp": c.deadFaceUp = v; break; // turn-face-up-timing-1118 (live default off)
+                    case "lethalBlock": c.lethalBlock = v; break; // block-vs-open-pump-1118 (block search; live default off)
                     case "departMedian": c.departMedian = v; break;
                     case "budgetMs": c.budgetMs = Long.parseLong(v); break;
                     case "connectTimeoutMs": c.connectTimeoutMs = Integer.parseInt(v); break;
@@ -334,14 +349,21 @@ public final class RlLiveSeat {
                     case "log": s.log = !"0".equals(v); break;
                     case "obs": c.obs = Integer.parseInt(v); break;
                     case "copyFidelity": c.copyFidelity = Integer.parseInt(v); break;
-                    case "copyCast": c.copyCast = !"0".equals(v) && !"false".equals(v); break; // sdcc-copycast-1114
-                    case "copyDungeon": c.copyDungeon = !"0".equals(v) && !"false".equals(v); break; // sdcc-copycast-1114
-                    case "copyStaleRefs": c.copyStaleRefs = !"0".equals(v) && !"false".equals(v); break; // sdcc-copycast-1114
-                    case "copyTriggers": c.copyTriggers = !"0".equals(v) && !"false".equals(v); break; // sdcc-copycast-1114
+                    case "copyCast": c.copyCast = copyFlag(k, v); break; // sdcc-copycast-1114
+                    case "copyDungeon": c.copyDungeon = copyFlag(k, v); break; // sdcc-copycast-1114
+                    case "copyStaleRefs": c.copyStaleRefs = copyFlag(k, v); break; // sdcc-copycast-1114
+                    case "copyTriggers": c.copyTriggers = copyFlag(k, v); break; // sdcc-copycast-1114
                     // block-search-1019: the look-ahead over declare-blockers asks (absent = off, S-c / S-b unchanged)
                     case "blocks": c.blocks = blockKey(k, v, 0, 1); break;
                     case "blocks.samples": c.blockSamples = blockKey(k, v, 0, 64); break;
                     case "blocks.top": c.blockTop = blockKey(k, v, 1, 8); break;
+                    // attack-holdback-1118 (absent = off, the seat byte for byte as before): the attack hold-back search,
+                    // and the worlds keeping an opponent hand card the seat saw enter that hand (needs infoState=on)
+                    case "attacks": c.attacks = blockKey(k, v, 0, 1); break;
+                    case "knownHand": c.knownHand = LookaheadSearch.Config.infoStateKey(k, v); break;
+                    // knowledge-same-name-1118 (absent = off, the seat byte for byte as before): the seat's tracker
+                    // counts the opponent's hand by name (RlKnowledge.sameName; newKnowledge)
+                    case "knowledgeSameName": c.knowledgeSameName = LookaheadSearch.Config.infoStateKey(k, v); break;
                     // order-memory-1102 (absent = off, the seat byte for byte as before): the search worlds keep the
                     // library positions this seat knows (forge.ai.simulation.InfoStates); arming is its own decision
                     case "infoState": c.infoState = LookaheadSearch.Config.infoStateKey(k, v); break;
@@ -527,6 +549,9 @@ public final class RlLiveSeat {
             if (spec.search.blocks > 0) {
                 o.addProperty("blocks", true); // block-search-1019: block search on; absent otherwise
             }
+            if (spec.search.attacks > 0) {
+                o.addProperty("attacks", true); // attack-holdback-1118: attack hold-back search on; absent otherwise
+            }
             if (spec.search.plans != null && spec.search.plans.has("defend") && spec.search.plans.get("defend").getAsBoolean()) {
                 o.addProperty("defend", true); // strong-opp-1020: the solver's defense on; absent otherwise
             }
@@ -601,6 +626,17 @@ public final class RlLiveSeat {
         spec.search.beliefSeen = seen;
     }
 
+    /**
+     * The policy seat's live tracker of {@code g} as {@link #bind} makes it, not attached: observation v2 when the spec's
+     * obs is 2, and knowledge-same-name-1118's {@link RlKnowledge#sameName} when the spec has {@code knowledgeSameName=on}.
+     */
+    public static RlKnowledge newKnowledge(final Game g, final Spec spec) {
+        final RlKnowledge know = new RlKnowledge(g);
+        know.v2 = spec.obs() == 2;
+        know.sameName = spec.search.knowledgeSameName;
+        return know;
+    }
+
     public void bind(final Game g, final int seatIndex, final long seed, final LookaheadSearch.Config k8,
             final AiFixes.Mode k8AiFixes) {
         this.game = g;
@@ -608,7 +644,10 @@ public final class RlLiveSeat {
         this.k8AiFixes = k8AiFixes == null ? AiFixes.Mode.OFF : k8AiFixes;
         if (spec.search.infoState || k8 != null && k8.infoState) {
             // order-memory-1102: watch the game from its creation (bind runs before the mulligans), only when a key is on
-            forge.ai.simulation.InfoStates.attach(g);
+            final forge.ai.simulation.InfoStates is = forge.ai.simulation.InfoStates.attach(g);
+            if (spec.search.knownHand) {
+                is.trackHands(); // attack-holdback-1118: the hands too, from bind on
+            }
         }
         final long uid = RlSearch.splitmix(seed ^ 0x6c697665L);
         final RlFeaturizer feat = new RlFeaturizer(index);
@@ -638,8 +677,7 @@ public final class RlLiveSeat {
         this.seatAnswerer = rs;
         session.setLiveGame(g);
         rs.setGame(g);
-        final RlKnowledge know = new RlKnowledge(g);
-        know.v2 = spec.obs() == 2;
+        final RlKnowledge know = newKnowledge(g, spec);
         know.attach();
         session.setKnowledgeObserver(know);
         feat.setKnowledge(know);
@@ -672,6 +710,9 @@ public final class RlLiveSeat {
         }
         if (spec.search.blocks > 0 && spec.log) {
             s.onBlocksDecided = this::blocksDecided; // block-search-1019
+        }
+        if (spec.search.attacks > 0 && spec.log) {
+            s.onAttacksDecided = this::attacksDecided; // attack-holdback-1118
         }
         // J1 (block-search-1019): every explain row names the decision line it belongs to; with -Dforge.interactive.aiReplay
         // the live choices are replayed by that line index
@@ -852,6 +893,10 @@ public final class RlLiveSeat {
         d.addProperty("departed", r.chosen > 0);
         d.addProperty("failed", r.failed);
         d.addProperty("leafFallback", r.leafFallback);
+        if (r.deadFaceUp != null) {
+            // turn-face-up-timing-1118 (deadFaceUp on or shadow, a turn-up among the candidates; otherwise the line is unchanged)
+            d.add("deadFaceUp", r.deadFaceUp);
+        }
         d.addProperty("searched", st.searched);
         d.addProperty("departedTotal", st.departed);
         d.addProperty("cappedTotal", st.capped);
@@ -937,6 +982,85 @@ public final class RlLiveSeat {
         d.addProperty("stack", g.getStack().size());
         d.addProperty("candidates", r.givenIndex.length);
         d.addProperty("entries", candidates);
+        d.addProperty("worlds", r.worlds);
+        d.addProperty("searchMs", Math.round(ms * 10) / 10.0);
+        d.addProperty("cpuMs", Math.round(r.cpuMs));
+        d.addProperty("scoreMs", Math.round(prepMs * 10) / 10.0);
+        d.addProperty("capped", "capped".equals(r.outcome));
+        if (r.wall) {
+            d.addProperty("wall", true);
+        }
+        d.addProperty("outcome", r.outcome);
+        d.addProperty("departed", r.chosen > 0);
+        d.addProperty("chosen", chosen);
+        final com.google.gson.JsonArray lb = new com.google.gson.JsonArray();
+        labels.forEach(lb::add);
+        d.add("labels", lb);
+        final com.google.gson.JsonArray ev = new com.google.gson.JsonArray();
+        for (double x : r.ev) {
+            ev.add(Double.isNaN(x) ? null : Math.round(x * 1e4) / 1e4);
+        }
+        d.add("ev", ev);
+        d.addProperty("failed", r.failed);
+        d.addProperty("leafFallback", r.leafFallback);
+        if (r.lethal != null) {
+            // block-vs-open-pump-1118 (lethalBlock on or shadow only; a line without the guard is unchanged): per searched
+            // candidate, the bound's lethal, the engine's witness, and whether the guard re-scored; or why it stood aside
+            final JsonObject lg = new JsonObject();
+            if (r.lethalAside != null) {
+                lg.addProperty("aside", r.lethalAside);
+            } else {
+                final com.google.gson.JsonArray la = new com.google.gson.JsonArray();
+                for (boolean x : r.lethal) {
+                    la.add(x);
+                }
+                lg.add("lethal", la);
+                if (r.witnessed != null) {
+                    // round 6: the bound is a prefilter; per candidate, the engine witnessed it, by which line; its time
+                    final com.google.gson.JsonArray wa = new com.google.gson.JsonArray();
+                    final com.google.gson.JsonArray wl = new com.google.gson.JsonArray();
+                    for (int i = 0; i < r.witnessed.length; i++) {
+                        wa.add(r.witnessed[i]);
+                        wl.add(r.witnessLine != null && i < r.witnessLine.length ? r.witnessLine[i] : null);
+                    }
+                    lg.add("witnessed", wa);
+                    lg.add("line", wl);
+                    lg.addProperty("witnessMs", Math.round(r.witnessMs * 10) / 10.0);
+                }
+                lg.addProperty("rescored", r.lethalRescored);
+            }
+            d.add("lethalBlock", lg);
+        }
+        d.addProperty("searched", st.searched);
+        d.addProperty("departedTotal", st.departed);
+        d.addProperty("cappedTotal", st.capped);
+        if (forge.ai.WallClock.rebuilding()) {
+            d.addProperty("rebuild", true);
+        }
+        replayFlags(d);
+        System.err.println("[lookahead-decision] " + d);
+    }
+
+    /**
+     * attack-holdback-1118 (attack search only): one {@code [lookahead-decision]} line per declare-attackers ask of the
+     * seat, with {@code "kind":"attacks"}, as {@link #blocksDecided}. {@code skipped}: hold-back declarations dropped before
+     * the play-outs because they would not be a legal answer (attack requirements).
+     */
+    private void attacksDecided(final Game g, final LookaheadSearch.GivenResult r, final int candidates,
+            final java.util.List<String> labels, final String chosen, final double ms, final double prepMs, final int skipped) {
+        final LookaheadSearch.Stats st = search.lookaheadStats();
+        final JsonObject d = new JsonObject();
+        d.addProperty("seat", "policy");
+        d.addProperty("kind", "attacks");
+        d.addProperty("decision", searchedLines++);
+        d.addProperty("turn", g.getPhaseHandler().getTurn());
+        d.addProperty("phase", String.valueOf(g.getPhaseHandler().getPhase()));
+        d.addProperty("stack", g.getStack().size());
+        d.addProperty("candidates", r.givenIndex.length);
+        d.addProperty("entries", candidates);
+        if (skipped > 0) {
+            d.addProperty("skipped", skipped);
+        }
         d.addProperty("worlds", r.worlds);
         d.addProperty("searchMs", Math.round(ms * 10) / 10.0);
         d.addProperty("cpuMs", Math.round(r.cpuMs));
