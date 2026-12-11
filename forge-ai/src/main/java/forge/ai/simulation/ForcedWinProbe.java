@@ -728,6 +728,23 @@ public final class ForcedWinProbe {
 
     // ------------------------------------------------------------------ locating an ability in a copy
 
+    /**
+     * solver-activation-limits-1210: a copy of a card's own ability for {@code me} whose activations count against that
+     * ability, as the engine ties its own fresh instances (MagicStack.add, Card.getSpellAbilityForStaticAbilityByText):
+     * {@link SpellAbility#setOriginalAbility}. A plain copy has a new id and no original, so ActivationTable keyed it as
+     * a new ability with no activations: "activate only once each turn" (ActivationLimit), GameActivationLimit, boast,
+     * exhaust / power-up and Nth-activation conditions passed on every copy, and the forced-win solver's lines (search
+     * and live) used such an ability again and again (Wall of Roots, game 843c94f1). Spells are left as they were (their
+     * copies are not activations), and a copy that already names an original (a granted ability) keeps it.
+     */
+    static SpellAbility countedCopy(SpellAbility src, Player me) {
+        final SpellAbility c = src.copy(me);
+        if (!src.isSpell() && c.getOriginalAbility() == null) {
+            c.setOriginalAbility(src);
+        }
+        return c;
+    }
+
     /** The ability of {@code card} matching the template (description, cost text), or null. */
     static SpellAbility locate(Card card, Player me, String desc, String costKey, boolean battlefield) {
         final List<SpellAbility> all = new ArrayList<>();
@@ -1230,7 +1247,7 @@ public final class ForcedWinProbe {
             if (original.isLandAbility()) {
                 continue;
             }
-            final SpellAbility sa0 = original.copy(me);
+            final SpellAbility sa0 = countedCopy(original, me);
             final boolean fromHand = sa0.isSpell() || sa0.isCycling()
                     || "Hand".equals(sa0.getParam("ActivationZone"));
             if (!fromHand) {
@@ -1430,7 +1447,7 @@ public final class ForcedWinProbe {
                 }
             }
             for (SpellAbility original : card.getSpellAbilities()) {
-                final SpellAbility sa0 = original.copy(me);
+                final SpellAbility sa0 = countedCopy(original, me);
                 if (sa0.isSpell() || sa0.isLandAbility() || sa0.isCycling() || sa0.isManaAbility()
                         || "Hand".equals(sa0.getParam("ActivationZone")) || !sa0.isActivatedAbility()) {
                     continue;
@@ -2527,7 +2544,7 @@ public final class ForcedWinProbe {
                 if (sa0 == null) {
                     continue;
                 }
-                sa0 = sa0.copy(me);
+                sa0 = countedCopy(sa0, me);
                 x.hostSetup = bf ? (g, m, c) -> toBattlefield(g, m, c) : (g, m, c) -> {
                     if (!c.isInZone(ZoneType.Hand)) {
                         g.getAction().moveToHand(c, null);

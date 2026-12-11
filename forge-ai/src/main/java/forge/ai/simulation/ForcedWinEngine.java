@@ -866,9 +866,26 @@ final class ForcedWinEngine {
         return sb == null ? "" : sb.toString();
     }
 
+    /**
+     * solver-activation-limits-1210: every non-token creature's power and toughness, for the transposition key only.
+     * {@link #coarseKey} has no power or toughness, so a pump on one creature and the same pump on another had one key and
+     * the second was pruned as dominated (Giant Growth on Wall of Roots pruned Giant Growth on the attacker). The loop
+     * keys ({@link Node#coarse}) are unchanged.
+     */
+    static String bodies(Game g) {
+        final List<String> xs = new ArrayList<>();
+        for (Card c : g.getCardsIn(ZoneType.Battlefield)) {
+            if (c.isCreature() && !c.isToken()) {
+                xs.add(c.getController().getId() + c.getName() + c.getNetPower() + "/" + c.getNetToughness());
+            }
+        }
+        java.util.Collections.sort(xs);
+        return "|pt" + xs;
+    }
+
     /** (c): true when a seen node dominates this one (it is pruned); else the node is recorded. */
     private boolean seenDominated(Node n) {
-        final String k = lim.modeChoice ? coarseKey(n.g, n.me) + stackModes(n.g) : coarseKey(n.g, n.me);
+        final String k = (lim.modeChoice ? coarseKey(n.g, n.me) + stackModes(n.g) : coarseKey(n.g, n.me)) + bodies(n.g);
         final List<long[]> xs = table.computeIfAbsent(k, x -> new ArrayList<>());
         long[] pv0 = n.pv;
         if (lim.focus) {
@@ -3026,7 +3043,7 @@ final class ForcedWinEngine {
                             out.add(key);
                             continue;
                         }
-                        final SpellAbility sa = sa0.copy(n.me);
+                        final SpellAbility sa = ForcedWinProbe.countedCopy(sa0, n.me);
                         sa.setActivatingPlayer(n.me);
                         if (sa.canPlay() && ComputerUtilCost.canPayCost(sa, n.me, false)) {
                             out.add(key);
@@ -3920,7 +3937,7 @@ final class ForcedWinEngine {
                         p -> p instanceof forge.game.cost.CostSacrifice cs && cs.payCostFromSource())) {
                     continue;
                 }
-                final SpellAbility mc = m.copy(me);
+                final SpellAbility mc = ForcedWinProbe.countedCopy(m, me);
                 mc.setActivatingPlayer(me);
                 if (!mc.canPlay() || !ComputerUtilCost.canPayCost(mc, me, false) || mc.getManaPart() == null) {
                     continue;
@@ -3947,7 +3964,7 @@ final class ForcedWinEngine {
                             p -> p instanceof forge.game.cost.CostSacrifice)) {
                         continue;
                     }
-                    final SpellAbility mc = m.copy(me);
+                    final SpellAbility mc = ForcedWinProbe.countedCopy(m, me);
                     mc.setActivatingPlayer(me);
                     if (!mc.canPlay() || !ComputerUtilCost.canPayCost(mc, me, false) || mc.getManaPart() == null) {
                         continue;
@@ -4090,7 +4107,7 @@ final class ForcedWinEngine {
             if (m.getPayCosts() == null) {
                 continue;
             }
-            final SpellAbility mc = m.copy(me);
+            final SpellAbility mc = ForcedWinProbe.countedCopy(m, me);
             mc.setActivatingPlayer(me);
             if (!mc.canPlay() || !ComputerUtilCost.canPayCost(mc, me, false) || mc.getManaPart() == null) {
                 continue;
@@ -4128,7 +4145,7 @@ final class ForcedWinEngine {
                 if (m.getPayCosts() == null) {
                     continue;
                 }
-                final SpellAbility mc = m.copy(me);
+                final SpellAbility mc = ForcedWinProbe.countedCopy(m, me);
                 mc.setActivatingPlayer(me);
                 if (!mc.canPlay() || !ComputerUtilCost.canPayCost(mc, me, false) || mc.getManaPart() == null) {
                     continue;
@@ -4330,7 +4347,7 @@ final class ForcedWinEngine {
 
     private List<Step> variants0(Game g, Player me, Card c, SpellAbility sa0, String desc, String costKey) {
         final List<Step> out = new ArrayList<>();
-        final SpellAbility sa = sa0.copy(me);
+        final SpellAbility sa = ForcedWinProbe.countedCopy(sa0, me);
         sa.setActivatingPlayer(me);
         if (!sa.canPlay() || !ComputerUtilCost.canPayCost(sa, me, false)) {
             return out;
@@ -5100,7 +5117,8 @@ final class ForcedWinEngine {
                 out.child.diagAid = aid;
                 xk = Integer.toHexString(java.util.Objects.hashCode(out.key)) + (out.child.turn != node.turn ? "t" : "");
                 try {
-                    ck = Integer.toHexString((coarseKey(out.child.g, out.child.me) + (lim.modeChoice ? stackModes(out.child.g) : "")).hashCode());
+                    ck = Integer.toHexString((coarseKey(out.child.g, out.child.me) + (lim.modeChoice ? stackModes(out.child.g) : "")
+                            + bodies(out.child.g)).hashCode());
                 } catch (RuntimeException ex) {
                     ck = "?";
                 }
