@@ -30,10 +30,10 @@ import forge.game.zone.ZoneType;
  * <ul>
  * <li>{@link #followerDropsSecondActivation}: a line adopted before the check, whose next step is a second Wall of Roots
  * activation, is dropped (no opinion: the seat decides) and the Wall stays at one activation. Fails on the baseline.</li>
- * <li>{@link #searchNoWinWithoutForest}: the solver's own search on the Wall of Roots position (Grizzly Bears, two Giant
- * Growth, the opponent at 8 with no blockers): no proven win this turn without a land (legal play makes 5 damage); no
- * line uses the Wall twice in one turn. Fails on the baseline, whose search finds the illegal line (as the live game
- * did).</li>
+ * <li>{@link #searchNoWinWithoutForest} / {@link #searchWinWithForest}: the solver's own search on the Wall of Roots
+ * position (Grizzly Bears, two Giant Growth, the opponent at 8 with no blockers): no proven win without a land (legal
+ * play makes 5 damage); a proven win with one Forest; no line uses the Wall twice. The first fails on the baseline if
+ * the baseline's search finds the illegal line (as the live game did).</li>
  * <li>{@link #countedCopyKeepsGameLimit}: GameActivationLimit (Haunted Screen, "Activate only once") through the stack
  * path of a non-mana ability.</li>
  * </ul>
@@ -195,6 +195,16 @@ public class SolverActivationLimitTest extends SimulationTest {
             AssertJUnit.assertFalse("no proven win this turn: one {G} pumps the Bears to 5 of 8 (" + p.text + ")",
                     p.proven(1) && p.winTurn == 0);
         }
+    }
+
+    @Test
+    public void searchWinWithForest() {
+        final List<ForcedWinSolver.Proposal> ps = search(true);
+        boolean won = false;
+        for (ForcedWinSolver.Proposal p : ps) {
+            won |= p.proven(1) && p.winTurn == 0;
+        }
+        AssertJUnit.assertTrue("with a Forest the legal win (two Giant Growth, 8 damage) is found", won);
     }
 
     /**
