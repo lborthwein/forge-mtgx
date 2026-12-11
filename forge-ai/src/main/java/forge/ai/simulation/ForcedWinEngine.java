@@ -3026,7 +3026,7 @@ final class ForcedWinEngine {
                             out.add(key);
                             continue;
                         }
-                        final SpellAbility sa = sa0.copy(n.me);
+                        final SpellAbility sa = ForcedWinProbe.countedCopy(sa0, n.me);
                         sa.setActivatingPlayer(n.me);
                         if (sa.canPlay() && ComputerUtilCost.canPayCost(sa, n.me, false)) {
                             out.add(key);
@@ -3920,7 +3920,7 @@ final class ForcedWinEngine {
                         p -> p instanceof forge.game.cost.CostSacrifice cs && cs.payCostFromSource())) {
                     continue;
                 }
-                final SpellAbility mc = m.copy(me);
+                final SpellAbility mc = ForcedWinProbe.countedCopy(m, me);
                 mc.setActivatingPlayer(me);
                 if (!mc.canPlay() || !ComputerUtilCost.canPayCost(mc, me, false) || mc.getManaPart() == null) {
                     continue;
@@ -3947,7 +3947,7 @@ final class ForcedWinEngine {
                             p -> p instanceof forge.game.cost.CostSacrifice)) {
                         continue;
                     }
-                    final SpellAbility mc = m.copy(me);
+                    final SpellAbility mc = ForcedWinProbe.countedCopy(m, me);
                     mc.setActivatingPlayer(me);
                     if (!mc.canPlay() || !ComputerUtilCost.canPayCost(mc, me, false) || mc.getManaPart() == null) {
                         continue;
@@ -4090,7 +4090,7 @@ final class ForcedWinEngine {
             if (m.getPayCosts() == null) {
                 continue;
             }
-            final SpellAbility mc = m.copy(me);
+            final SpellAbility mc = ForcedWinProbe.countedCopy(m, me);
             mc.setActivatingPlayer(me);
             if (!mc.canPlay() || !ComputerUtilCost.canPayCost(mc, me, false) || mc.getManaPart() == null) {
                 continue;
@@ -4128,7 +4128,7 @@ final class ForcedWinEngine {
                 if (m.getPayCosts() == null) {
                     continue;
                 }
-                final SpellAbility mc = m.copy(me);
+                final SpellAbility mc = ForcedWinProbe.countedCopy(m, me);
                 mc.setActivatingPlayer(me);
                 if (!mc.canPlay() || !ComputerUtilCost.canPayCost(mc, me, false) || mc.getManaPart() == null) {
                     continue;
@@ -4330,7 +4330,7 @@ final class ForcedWinEngine {
 
     private List<Step> variants0(Game g, Player me, Card c, SpellAbility sa0, String desc, String costKey) {
         final List<Step> out = new ArrayList<>();
-        final SpellAbility sa = sa0.copy(me);
+        final SpellAbility sa = ForcedWinProbe.countedCopy(sa0, me);
         sa.setActivatingPlayer(me);
         if (!sa.canPlay() || !ComputerUtilCost.canPayCost(sa, me, false)) {
             return out;

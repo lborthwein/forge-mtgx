@@ -3898,7 +3898,7 @@ public final class ForcedWinSolver {
                 if (rank >= bestRank) {
                     continue;
                 }
-                final SpellAbility cs = sa.copy(me);
+                final SpellAbility cs = ForcedWinProbe.countedCopy(sa, me);
                 cs.setActivatingPlayer(me);
                 if (!cs.canTargetSpellAbility(top)) {
                     continue;
@@ -3936,7 +3936,7 @@ public final class ForcedWinSolver {
                 if (sa.getApi() != ApiType.Counter || !sa.usesTargeting()) {
                     continue;
                 }
-                final SpellAbility cs = sa.copy(me);
+                final SpellAbility cs = ForcedWinProbe.countedCopy(sa, me);
                 cs.setActivatingPlayer(me);
                 if (!cs.canTargetSpellAbility(top)) {
                     continue;
@@ -4027,7 +4027,7 @@ public final class ForcedWinSolver {
                     if (sa0.isManaAbility() || sa0.isLandAbility()) {
                         continue;
                     }
-                    final SpellAbility sa = sa0.copy(me);
+                    final SpellAbility sa = ForcedWinProbe.countedCopy(sa0, me);
                     sa.setActivatingPlayer(me);
                     if (sa.canPlay()) {
                         g = true;
@@ -8886,7 +8886,7 @@ public final class ForcedWinSolver {
                 // solver-gaps-1015: the colour the line spends it on (a returned land's float, or any-colour mana)
                 final int colour = st.floatColor >= 0 ? st.floatColor : firstColour(st.anyColors);
                 for (SpellAbility m : host.getManaAbilities()) {
-                    final SpellAbility a = m.copy(me);
+                    final SpellAbility a = ForcedWinProbe.countedCopy(m, me);
                     a.setActivatingPlayer(me);
                     if (!st.desc.isEmpty() && !st.desc.equals(a.getDescription())) {
                         continue;
@@ -8918,7 +8918,7 @@ public final class ForcedWinSolver {
                     if (!st.desc.equals(sa0.getDescription()) || !st.costKey.equals(ck)) {
                         continue;
                     }
-                    final SpellAbility sa = sa0.copy(me);
+                    final SpellAbility sa = ForcedWinProbe.countedCopy(sa0, me);
                     sa.setActivatingPlayer(me);
                     if (st.xValue >= 0) {
                         sa.setXManaCostPaid(st.xValue); // R3-4 (a): the line's X, not Forge AI's
@@ -8943,7 +8943,7 @@ public final class ForcedWinSolver {
             if (sa == null) {
                 return null;
             }
-            sa = sa.copy(me);
+            sa = ForcedWinProbe.countedCopy(sa, me);
             sa.setActivatingPlayer(me);
             if (st.targetVariant != null && !ForcedWinProbe.setPlayerTargets(sa, me, st.targetVariant)) {
                 return null;
@@ -9103,7 +9103,7 @@ public final class ForcedWinSolver {
                 if (sa.getApi() != ApiType.Counter || !sa.usesTargeting()) {
                     continue;
                 }
-                final SpellAbility cs = sa.copy(me);
+                final SpellAbility cs = ForcedWinProbe.countedCopy(sa, me);
                 cs.setActivatingPlayer(me);
                 if (!cs.canTargetSpellAbility(top)) {
                     continue;
@@ -9862,7 +9862,7 @@ public final class ForcedWinSolver {
                     if (sa.getApi() != ApiType.Counter || !sa.usesTargeting()) {
                         continue;
                     }
-                    final SpellAbility cs = sa.copy(p);
+                    final SpellAbility cs = ForcedWinProbe.countedCopy(sa, p);
                     cs.setActivatingPlayer(p);
                     if (!cs.canTargetSpellAbility(top)) {
                         continue;
